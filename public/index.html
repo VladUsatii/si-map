@@ -1,0 +1,547 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8" />
+  <title>SI Detector – Slither Side-by-Side</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>var require = { paths: { 'vs': 'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.44.0/min/vs' } };</script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.44.0/min/vs/loader.min.js"></script>
+  <style>
+    html, body { height: 100%; }
+    .pane { height: calc(100vh - 116px); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace; }
+    .badge { font-size: 0.75rem; border-radius: 0.5rem; padding: 0.125rem 0.5rem; border: 1px solid rgba(255,255,255,0.08); }
+    .monaco-editor .line-hilite { background-color: rgba(161,161,170,0.18) !important; }
+  </style>
+</head>
+<body class="bg-zinc-950 text-zinc-100">
+  <div class="p-4 border-b border-zinc-800 bg-zinc-900">
+    <div class="flex flex-wrap gap-3 items-center">
+      <div>
+        <span class="text-sm uppercase text-zinc-400">Repo</span><br>
+        <select id="repoSel" class="bg-zinc-800 border border-zinc-700 rounded px-2 py-1"></select>
+        <span id="repoHint" class="text-xs text-zinc-400 ml-2"></span>
+      </div>
+      <div>
+        <span class="text-sm uppercase text-zinc-400">Ablation</span><br>
+        <select id="ablSel" class="bg-zinc-800 border border-zinc-700 rounded px-2 py-1"></select>
+      </div>
+      <div>
+        <span class="text-sm uppercase text-zinc-400">Run</span><br>
+        <select id="runSel" class="bg-zinc-800 border border-zinc-700 rounded px-2 py-1"></select>
+      </div>
+
+      <div class="ml-6">
+        <span class="text-sm uppercase text-zinc-400">Compare</span><br>
+        <select id="cmpAblSel" class="bg-zinc-800 border border-zinc-700 rounded px-2 py-1"></select>
+        <select id="cmpRunSel" class="bg-zinc-800 border border-zinc-700 rounded px-2 py-1"></select>
+        <button id="btnDiff" class="ml-2 px-3 py-1 rounded bg-zinc-700 hover:bg-zinc-600">Diff</button>
+      </div>
+
+      <div class="ml-auto flex items-end gap-3">
+        <input id="filterBox" placeholder="Filter findings (rule/path/sig)" class="bg-zinc-800 border border-zinc-700 rounded px-2 py-1 w-72" />
+        <span class="text-xs text-zinc-400">j/k navigate • Enter open • t/f/z label</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="grid grid-cols-10 gap-3 p-3">
+    <!-- Findings list -->
+    <div class="col-span-1 bg-zinc-900 border border-zinc-800 rounded p-2 pane overflow-auto" id="findingsPane">
+      <div id="findingsList" class="space-y-2"></div>
+    </div>
+
+    <!-- Screen A: slither_stdout -->
+    <div class="col-span-4 bg-zinc-900 border border-zinc-800 rounded p-2 pane relative">
+      <div class="flex items-center justify-between mb-2">
+        <div class="mono text-xs text-zinc-400" id="slPath"></div>
+        <div class="flex gap-2 items-center">
+            <span class="badge border-zinc-700 text-zinc-400">Screen A</span>
+            <span id="labelBadge" class="badge border-zinc-700"></span>        
+        </div>
+      </div>
+      <div id="slitherEditor" class="w-full h-[calc(100%-28px)] border border-zinc-800 rounded"></div>
+      <div class="absolute bottom-2 right-2 flex gap-2">
+        <button id="btnTP" class="px-2 py-1 rounded bg-emerald-700 hover:bg-emerald-600">Mark TP</button>
+        <button id="btnFP" class="px-2 py-1 rounded bg-rose-700 hover:bg-rose-600">Mark FP</button>
+        <button id="btnZD" class="px-2 py-1 rounded bg-sky-700 hover:bg-sky-600">Mark ZD</button>
+      </div>
+    </div>
+
+    <!-- Screen B: code -->
+    <div class="col-span-5 bg-zinc-900 border border-zinc-800 rounded p-2 pane">
+        <div class="flex items-center justify-between mb-2">
+          <div class="flex items-center gap-4">
+            <div>
+              <div class="text-[11px] text-zinc-400">WRITE</div>
+              <div class="mono text-xs text-zinc-400" id="codePathWrite"></div>
+            </div>
+            <div>
+              <div class="text-[11px] text-zinc-400">READ</div>
+              <div class="mono text-xs text-zinc-400" id="codePathRead"></div>
+            </div>
+          </div>
+          <div class="flex items-center gap-3">
+            <span class="badge border-zinc-700 text-zinc-400">Screen B</span>
+            <!-- tiny bullet navigators -->
+            <div class="flex items-center gap-2 text-xs">
+              <span class="text-zinc-400">Write:</span>
+              <button id="prevWrite" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700">◀</button>
+              <span id="writeIdx" class="w-10 text-center text-zinc-300">–</span>
+              <button id="nextWrite" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700">▶</button>
+            </div>
+            <div class="flex items-center gap-2 text-xs">
+              <span class="text-zinc-400">Read:</span>
+              <button id="prevRead" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700">◀</button>
+              <span id="readIdx" class="w-10 text-center text-zinc-300">–</span>
+              <button id="nextRead" class="px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700">▶</button>
+            </div>
+          </div>
+        </div>
+        <div class="grid grid-cols-2 gap-2 h-[calc(100%-28px)]">
+          <div id="codeEditorWrite" class="w-full h-full border border-zinc-800 rounded"></div>
+          <div id="codeEditorRead"  class="w-full h-full border border-zinc-800 rounded"></div>
+        </div>
+      </div>
+  </div>
+
+  <div class="p-3">
+    <div id="diffPanel" class="hidden bg-zinc-900 border border-zinc-800 rounded p-3">
+      <div class="mb-2 text-sm text-zinc-300">Diff between <span id="diffA"></span> and <span id="diffB"></span>:</div>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <div class="text-xs text-zinc-400 mb-1">Unique to A (candidate zero-day):</div>
+          <ul id="uniqA" class="list-disc list-inside text-sm"></ul>
+        </div>
+        <div>
+          <div class="text-xs text-zinc-400 mb-1">Unique to B (candidate zero-day):</div>
+          <ul id="uniqB" class="list-disc list-inside text-sm"></ul>
+        </div>
+      </div>
+      <div class="mt-3 text-xs text-zinc-400">Intersection (often TPs) is omitted for brevity.</div>
+    </div>
+  </div>
+
+<script>
+const api = (p) => fetch(p).then(r => r.json());
+
+let monacoRef, slEditor, codeEditorWrite, codeEditorRead;
+
+// Track which bullet we're showing on each side
+let writeBullets = [], readBullets = [];
+let writePtr = 0, readPtr = 0;
+
+let state = {
+  repoId: null,
+  abl: null,
+  run: null,
+  slData: null,           // { text, findings }
+  labels: {},             // key: repo:abl:run:findingId -> TP|FP|ZD
+  selectedFinding: null,  // finding object
+  cmp: { abl: null, run: null, data: null },
+  abls: {},               // ablation -> [runs]
+};
+
+let repoSeq = 0, ablSeq = 0, runSeq = 0;
+
+function bulletsOfKind(f, kind) { return (f.bullets || []).filter(b => b.kind === kind); }
+function anyBullet(f) { return (f.bullets || [])[0] || null; }
+
+function setIndexLabel(which, idx, total) {
+  const el = document.getElementById(which === "write" ? "writeIdx" : "readIdx");
+  el.textContent = total ? `${idx+1}/${total}` : "–";
+}
+
+function resetUI(message = "") {
+  state.selectedFinding = null;
+  state.slData = null;
+  document.getElementById("findingsList").innerHTML = "";
+  setBadge("");
+  slEditor?.setValue(message ? `// ${message}` : "");
+  codeEditorWrite?.setValue(message ? `// ${message}` : "");
+  codeEditorRead?.setValue(message ? `// ${message}` : "");
+  document.getElementById("slPath").textContent = "";
+  document.getElementById("codePathWrite").textContent = "";
+  document.getElementById("codePathRead").textContent = "";
+  document.getElementById("diffPanel").classList.add("hidden");
+  // clear bullet indices in header
+  const idxs = ["writeIdx","readIdx"];
+  idxs.forEach(id => { const el = document.getElementById(id); if (el) el.textContent = "–"; });
+}
+
+function setBadge(label) {
+  const el = document.getElementById("labelBadge");
+  el.textContent = label ? label : "";
+  el.className =
+    "text-xs rounded px-2 py-0.5 border border-zinc-700 " +
+    (label === "TP" ? "bg-emerald-900/40 text-emerald-200" :
+     label === "FP" ? "bg-rose-900/40 text-rose-200" :
+     label === "ZD" ? "bg-sky-900/40 text-sky-200" : "");
+}
+
+function keyFor(f) { return `${state.repoId}:${state.abl}:${state.run}:${f.id}`; }
+function labelFor(f) { return state.labels[keyFor(f)] || null; }
+
+function sanitizeHTML(s) {
+  return s.replace(/[&<>"']/g, (m) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m]));
+}
+
+function findingTitle(f) {
+  const head = f.summary.length ? `${f.rule} — ${f.summary}` : f.rule;
+  return head;
+}
+function findingKeyForDiff(f) {
+  // Normalize for run-independent comparison
+  const bullets = f.bullets.map(b => `${b.kind}:${b.relPath}:${b.line}`).sort().join(",");
+  return `${f.rule}|${f.summary}|${bullets}`;
+}
+
+async function stepBullet(which, delta) {
+  const set = which === "write" ? writeBullets : readBullets;
+  if (!set.length) return;
+  if (which === "write") {
+    writePtr = (writePtr + delta + set.length) % set.length;
+    setIndexLabel("write", writePtr, set.length);
+    const b = set[writePtr];
+    await loadCodeInto("write", b.relPath, b.line);
+  } else {
+    readPtr = (readPtr + delta + set.length) % set.length;
+    setIndexLabel("read", readPtr, set.length);
+    const b = set[readPtr];
+    await loadCodeInto("read", b.relPath, b.line);
+  }
+}
+
+async function init() {
+  await loadMonaco();
+  await loadLabels();
+
+  const rep = await api("/api/repos");
+  const repoSel = document.getElementById("repoSel");
+  repoSel.innerHTML = "";
+  rep.repoIds.sort((a,b)=>parseInt(a.id)-parseInt(b.id)).forEach(({id, hasCode}) => {
+    const o = document.createElement("option");
+    o.value = id; o.textContent = id + (hasCode ? "" : " (no code)");
+    repoSel.appendChild(o);
+  });
+  document.getElementById("repoHint").textContent = `OUT_DIR=${rep.base.OUT_DIR}  |  CONTRACTS_DIR=${rep.base.CONTRACTS_DIR}`;
+
+  repoSel.addEventListener("change", onRepoChange);
+  document.getElementById("ablSel").addEventListener("change", onAblChange);
+  document.getElementById("runSel").addEventListener("change", onRunChange);
+  document.getElementById("cmpAblSel").addEventListener("change", onCmpChange);
+  document.getElementById("cmpRunSel").addEventListener("change", onCmpChange);
+  document.getElementById("btnDiff").addEventListener("click", onDiff);
+
+  document.getElementById("btnTP").onclick = ()=> mark("TP");
+  document.getElementById("btnFP").onclick = ()=> mark("FP");
+  document.getElementById("btnZD").onclick = ()=> mark("ZD");
+  document.getElementById("filterBox").addEventListener("input", renderFindings);
+  document.addEventListener("keydown", onKey);
+
+  // Editors
+  slEditor = monacoRef.editor.create(document.getElementById("slitherEditor"), {
+    value: "", language: "log", theme: "vs-dark", readOnly: true, fontSize: 12, minimap: { enabled: false }
+  });
+        codeEditorWrite = monacoRef.editor.create(document.getElementById("codeEditorWrite"), {
+        value: "", language: "solidity", theme: "vs-dark", readOnly: true, fontSize: 12, minimap: { enabled: false }
+  });
+    codeEditorRead = monacoRef.editor.create(document.getElementById("codeEditorRead"), {
+    value: "", language: "solidity", theme: "vs-dark", readOnly: true, fontSize: 12, minimap: { enabled: false }
+  });
+
+  // bullet nav buttons
+  document.getElementById("prevWrite").onclick = () => stepBullet("write", -1);
+  document.getElementById("nextWrite").onclick = () => stepBullet("write", +1);
+  document.getElementById("prevRead").onclick  = () => stepBullet("read",  -1);
+  document.getElementById("nextRead").onclick  = () => stepBullet("read",  +1);
+
+  // Select first repo by default
+  if (rep.repoIds.length) {
+    repoSel.value = rep.repoIds[0].id;
+    await onRepoChange();
+  }
+}
+
+async function loadMonaco() {
+  return new Promise((resolve) => {
+    require(["vs/editor/editor.main"], function() {
+      monacoRef = monaco;
+      resolve();
+    });
+  });
+}
+
+async function loadLabels() {
+  try { state.labels = await api("/api/labels"); } catch { state.labels = {}; }
+}
+
+async function onRepoChange() {
+  const my = ++repoSeq;
+  resetUI("Loading repo…");
+  // clear filter to avoid "invisible" list on new repo
+  document.getElementById("filterBox").value = "";
+  state.repoId = document.getElementById("repoSel").value;
+
+  try {
+    const { ablations } = await api(`/api/ablations/${state.repoId}`);
+    if (my !== repoSeq) return; // stale
+    state.abls = ablations || {};
+
+    // rebuild selectors
+    const ablSel = document.getElementById("ablSel");
+    const cmpAblSel = document.getElementById("cmpAblSel");
+    ablSel.innerHTML = ""; cmpAblSel.innerHTML = "";
+
+    const names = Object.keys(state.abls).sort();
+    for (const a of names) {
+      const o = document.createElement("option");
+      o.value = a; o.textContent = `${a} [${state.abls[a].join(", ")}]`;
+      ablSel.appendChild(o); cmpAblSel.appendChild(o.cloneNode(true));
+    }
+    if (!names.length) { resetUI("No ablations in this repo."); return; }
+
+    ablSel.value = names[0];
+    if (my !== repoSeq) return;
+    await onAblChange(); // guarded
+    if (my !== repoSeq) return;
+
+    document.getElementById("cmpAblSel").value = ablSel.value;
+    await onCmpChange(); // populate compare runs
+  } catch (e) {
+    if (my !== repoSeq) return;
+    resetUI("Failed to load repo.");
+  }
+}
+
+async function onAblChange() {
+  const my = ++ablSeq;
+  state.abl = document.getElementById("ablSel").value;
+
+  const runSel = document.getElementById("runSel");
+  runSel.innerHTML = "";
+  const runs = (state.abls[state.abl] || []).slice().sort((a,b)=>a-b);
+  for (const r of runs) {
+    const o = document.createElement("option"); o.value = r; o.textContent = r; runSel.appendChild(o);
+  }
+  if (!runs.length) { if (my !== ablSeq) return; resetUI("No runs in this ablation."); return; }
+
+  runSel.value = runs[0];
+  if (my !== ablSeq) return;
+  await onRunChange(); // guarded
+}
+
+async function onRunChange() {
+  const my = ++runSeq;
+  state.run = parseInt(document.getElementById("runSel").value, 10);
+  resetUI("Loading run…");
+
+  try {
+    const sl = await api(`/api/slither/${state.repoId}/${state.abl}/${state.run}`);
+    if (my !== runSeq) return;
+    state.slData = sl;
+    document.getElementById("slPath").textContent = `/out/${state.repoId}/${state.abl}/${state.run}/slither_stdout.txt`;
+    slEditor.setValue(sl.text || "");
+    renderFindings();
+  } catch (e) {
+    if (my !== runSeq) return;
+    resetUI("slither_stdout.txt not found.");
+  }
+}
+
+function renderFindings() {
+  const list = document.getElementById("findingsList");
+  list.innerHTML = "";
+  const q = document.getElementById("filterBox").value.toLowerCase().trim();
+  const all = (state.slData?.findings || []);
+  const items = all.filter(f => {
+    if (!q) return true;
+    const hay = [f.rule, f.summary, ...f.bullets.map(b => `${b.relPath} ${b.signature}`)].join(" ").toLowerCase();
+    return hay.includes(q);
+  });
+
+  items.forEach((f) => {
+    const li = document.createElement("div");
+    li.tabIndex = 0;
+    li.className = "rounded border border-zinc-800 p-2 hover:border-zinc-600 cursor-pointer";
+    const lbl = labelFor(f);
+    const lblSpan = lbl ? `<span class="ml-2 text-[10px] px-1.5 py-0.5 rounded ${lbl==='TP'?'bg-emerald-900/40 text-emerald-200':lbl==='FP'?'bg-rose-900/40 text-rose-200':'bg-sky-900/40 text-sky-200'}">${lbl}</span>` : "";
+    li.innerHTML = `
+      <div class="text-sm mono">${sanitizeHTML(findingTitle(f))}${lblSpan}</div>
+      <div class="text-xs text-zinc-400 mt-1">
+        ${f.bullets.slice(0,3).map(b => sanitizeHTML(`${b.kind} ${b.relPath}:${b.line}`)).join("<br/>")}
+        ${f.bullets.length>3 ? `<div class="text-[10px] text-zinc-500">… +${f.bullets.length-3} more</div>` : ""}
+      </div>
+    `;
+    li.addEventListener("click", () => selectFinding(f));
+    li.addEventListener("keydown", (ev) => { if (ev.key === "Enter") selectFinding(f); });
+    list.appendChild(li);
+  });
+
+  if (!state.selectedFinding && items.length) {
+    selectFinding(items[0], false);
+  }
+}
+
+async function selectFinding(finding, center = true) {
+  state.selectedFinding = finding;
+
+  // Prepare bullet sets
+  writeBullets = bulletsOfKind(finding, "write");
+  readBullets  = bulletsOfKind(finding, "read");
+
+  // Fallbacks if a side is missing
+  if (!writeBullets.length && finding.bullets.length) writeBullets = [finding.bullets[0]];
+  if (!readBullets.length && finding.bullets.length > 1) readBullets = [finding.bullets[1] || finding.bullets[0]];
+
+  writePtr = 0; readPtr = 0;
+  setIndexLabel("write", writePtr, writeBullets.length);
+  setIndexLabel("read",  readPtr,  readBullets.length);
+
+  // Load both panes
+  if (writeBullets[0]) await loadCodeInto("write", writeBullets[0].relPath, writeBullets[0].line);
+  if (readBullets[0])  await loadCodeInto("read",  readBullets[0].relPath,  readBullets[0].line);
+
+  // Reveal the finding's block in Screen A
+  revealInSlither(finding.rawBlock, center);
+  setBadge(labelFor(finding));
+}
+
+let writeDeco = [], readDeco = [];
+async function loadCodeInto(which, relPath, line) {
+  const pathEl = document.getElementById(which === "write" ? "codePathWrite" : "codePathRead");
+  const editor  = which === "write" ? codeEditorWrite : codeEditorRead;
+
+  try {
+    const data = await api(`/api/code/${state.repoId}?file=${encodeURIComponent(relPath)}`);
+    if (data.error) throw new Error(data.error);
+    editor.setValue(data.content || "");
+    monacoRef.editor.setModelLanguage(editor.getModel(), langFor(relPath));
+    pathEl.textContent = data.path + (line ? `:${line}` : "");
+    if (line) {
+        editor.revealLineInCenter(line);
+        editor.setSelection({ startLineNumber: line, startColumn: 1, endLineNumber: line, endColumn: 1 });
+        const deco = [{ range: new monacoRef.Range(line,1,line,1), options: { isWholeLine: true, className: "line-hilite" } }];
+        if (which === "write") writeDeco = editor.deltaDecorations(writeDeco, deco);
+        else readDeco  = editor.deltaDecorations(readDeco,  deco);
+    }
+  } catch (e) {
+    editor.setValue(`// File not found\n// ${relPath}\n// ${e.message || e}`);
+    pathEl.textContent = "";
+  }
+}
+
+function langFor(relPath) {
+  const hasSol = monacoRef.languages.getLanguages().some(l => l.id === "solidity");
+  if (relPath.endsWith(".sol")) return hasSol ? "solidity" : "typescript"; // decent syntax colors
+  if (relPath.endsWith(".ts"))  return "typescript";
+  if (relPath.endsWith(".js"))  return "javascript";
+  if (relPath.endsWith(".md"))  return "markdown";
+  return "plaintext";
+}
+
+function revealInSlither(block, center) {
+  const text = slEditor.getValue();
+  const idx = text.indexOf(block.slice(0, Math.min(80, block.length))); // rough locate
+  if (idx >= 0) {
+    const start = slEditor.getModel().getPositionAt(idx);
+    if (center) slEditor.revealLineInCenter(start.lineNumber);
+    // Highlight lines spanning the block (best-effort)
+    const endIdx = idx + block.length;
+    const end = slEditor.getModel().getPositionAt(endIdx);
+    slEditor.setSelection({
+      startLineNumber: start.lineNumber, startColumn: 1,
+      endLineNumber: end.lineNumber, endColumn: 1
+    });
+  }
+}
+
+async function mark(label) {
+  const f = state.selectedFinding;
+  if (!f) return;
+  await fetch("/api/labels", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ repoId: state.repoId, abl: state.abl, run: state.run, findingId: f.id, label })
+  });
+  state.labels[keyFor(f)] = label;
+  setBadge(label);
+  renderFindings();
+}
+
+async function onCmpChange() {
+  const ablSel = document.getElementById("cmpAblSel");
+  const runSel = document.getElementById("cmpRunSel");
+  // populate runs when ablation changes
+  const abl = ablSel.value;
+  runSel.innerHTML = "";
+  (state.abls[abl] || []).forEach(r => {
+    const o = document.createElement("option"); o.value = r; o.textContent = r; runSel.appendChild(o);
+  });
+  state.cmp.abl = abl;
+  state.cmp.run = runSel.value ? parseInt(runSel.value, 10) : null;
+}
+
+async function onDiff() {
+  const ablB = document.getElementById("cmpAblSel").value;
+  const runB = parseInt(document.getElementById("cmpRunSel").value, 10);
+  const A = state.slData;
+  const B = await api(`/api/slither/${state.repoId}/${ablB}/${runB}`);
+
+  const setA = new Map(A.findings.map(f => [findingKeyForDiff(f), f]));
+  const setB = new Map(B.findings.map(f => [findingKeyForDiff(f), f]));
+
+  const uniqA = [...setA.keys()].filter(k => !setB.has(k)).map(k => setA.get(k));
+  const uniqB = [...setB.keys()].filter(k => !setA.has(k)).map(k => setB.get(k));
+
+  document.getElementById("diffA").textContent = `${state.abl}/${state.run}`;
+  document.getElementById("diffB").textContent = `${ablB}/${runB}`;
+  renderDiffList("uniqA", uniqA);
+  renderDiffList("uniqB", uniqB);
+
+  document.getElementById("diffPanel").classList.remove("hidden");
+}
+
+function renderDiffList(id, arr) {
+  const ul = document.getElementById(id);
+  ul.innerHTML = "";
+  arr.slice(0, 200).forEach(f => {
+    const li = document.createElement("li");
+    li.className = "mono";
+    li.textContent = findingTitle(f);
+    li.addEventListener("click", async () => {
+      // Load context of A by default; if not in A, load B
+      const inA = (state.slData.findings.find(ff => findingKeyForDiff(ff) === findingKeyForDiff(f)) != null);
+      if (!inA) {
+        // load B into main
+        document.getElementById("ablSel").value = document.getElementById("cmpAblSel").value;
+        await onAblChange();
+        document.getElementById("runSel").value = document.getElementById("cmpRunSel").value;
+        await onRunChange();
+      }
+      const match = state.slData.findings.find(ff => findingKeyForDiff(ff) === findingKeyForDiff(f)) || f;
+      await selectFinding(match);
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    });
+    ul.appendChild(li);
+  });
+}
+
+function onKey(ev) {
+  const items = (state.slData?.findings || []);
+  if (!items.length) return;
+  const idx = state.selectedFinding ? items.findIndex(x => x.id === state.selectedFinding.id) : -1;
+  if (ev.key === "/") {
+    const n = Math.min(items.length - 1, Math.max(0, idx + 1));
+    selectFinding(items[n]); ev.preventDefault();
+  } else if (ev.key === "\\") {
+    const n = Math.max(0, Math.min(items.length - 1, (idx <= 0 ? 0 : idx - 1)));
+    selectFinding(items[n]); ev.preventDefault();
+  }
+}
+
+init();
+</script>
+</body>
+</html>
